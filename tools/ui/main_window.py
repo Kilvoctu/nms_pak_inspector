@@ -768,10 +768,18 @@ class _MergedPreview(QTreeWidget):
             name = mp.get("name")
             mid, mindex = mp.get("_id"), mp.get("_index")
             inserted = False
+            renamed_from = None
             if mid is not None:
                 vp = van_by_id.get((name, mid))
                 if vp is not None:
                     picker.mark(vp)
+                else:
+                    renamed = merge_mods._renamed_counterpart(
+                        None, van_props, merged_props, mp, name, mid)
+                    if renamed is not None:
+                        renamed_from = renamed.get("_id")
+                        vp = renamed
+                        picker.mark(renamed)
             elif mindex is not None and van_by_index.get((name, mindex)) is not None:
                 vp = van_by_index[(name, mindex)]
                 picker.mark(vp)
@@ -781,6 +789,8 @@ class _MergedPreview(QTreeWidget):
             else:
                 vp = picker.pick(name, mp)
             label = name or "?"
+            if renamed_from is not None:
+                label = f"{label}  (renamed from {renamed_from})"
             children = list(mp.findall("Property"))
             if children:
                 item = QTreeWidgetItem(parent_item, [label])
@@ -985,10 +995,18 @@ class _CompareTrees(QWidget):
             name = mp.get("name") or "?"
             mid, mindex = mp.get("_id"), mp.get("_index")
             mremove = mp.get("_remove") is not None
+            renamed_from = None
             if mid is not None:
                 vp = van_by_id.get((name, mid))
                 if vp is not None:
                     picker.mark(vp)
+                else:
+                    renamed = merge_mods._renamed_counterpart(
+                        None, van_props, mod_props, mp, name, mid)
+                    if renamed is not None:
+                        renamed_from = renamed.get("_id")
+                        vp = renamed
+                        picker.mark(renamed)
             elif mindex is not None and van_by_index.get((name, mindex)) is not None:
                 vp = van_by_index[(name, mindex)]
                 picker.mark(vp)
@@ -1018,6 +1036,8 @@ class _CompareTrees(QWidget):
             if match and not self._matches(name, value, match) and not child_left:
                 continue
             ltext = f"{name} = {value}" if value is not None and not children else name
+            if renamed_from is not None:
+                ltext += f"  [renamed from {renamed_from}]"
             if mremove:
                 ltext = f"{name}  [removed]"
             elif inserted and not children:
@@ -2012,7 +2032,7 @@ class _FieldDialog(QDialog):
 
     def __init__(self, ver, mod, hit, van_root, parent=None) -> None:
         super().__init__(parent)
-        self.setWindowTitle(f"Mod file editor — {ver.mod_name}")
+        self.setWindowTitle(f"Mod File Editor - {ver.mod_name}")
         self.setMinimumSize(780, 540)
         self._ver = ver
         self._mod = mod

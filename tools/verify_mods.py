@@ -192,6 +192,15 @@ def _diff_children(mod_props, van_props, path: str, issues: list[FieldIssue],
         if mid is not None:
             vp = van_by_id.get((name, mid))
             if vp is None:
+                renamed = merge_mods._renamed_counterpart(
+                    None, van_props, mod_props, mp, name, mid)
+                if renamed is not None:
+                    issues.append(FieldIssue(
+                        node_label, mid, renamed.get("_id"), V_INSERT,
+                        "renames the vanilla entry; the merger replaces it in place",
+                        directive=True,
+                    ))
+                    continue
                 issues.append(FieldIssue(
                     node_label, _leaf_value(mp), None, V_MISSING,
                     f"entry keyed _id={mid!r} not found in vanilla",
@@ -344,6 +353,13 @@ def _iter_children(mod_props, van_props, path: str, rows: list[EditorRow]) -> No
         if mid is not None:
             vp = van_by_id.get((name, mid))
             if vp is None:
+                renamed = merge_mods._renamed_counterpart(
+                    None, van_props, mod_props, mp, name, mid)
+                if renamed is not None:
+                    add(mp, renamed, V_INSERT,
+                        "renames the vanilla entry; the merger replaces it in place",
+                        mid, renamed.get("_id"), can_edit=False)
+                    continue
                 add(mp, None, V_MISSING,
                     f"entry keyed _id={mid!r} not found in vanilla",
                     _leaf_value(mp), None, can_edit=False)

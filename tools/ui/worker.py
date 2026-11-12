@@ -498,7 +498,7 @@ def nexus_info_worker(log, api_key: str, source_path: str, display_name: str) ->
     if parsed is None:
         return {"parsed": None}
     mod_id = parsed["mod_id"]
-    log(f"Fetching Nexus info for mod {mod_id}…")
+    log(f"Fetching Nexus Info for mod {mod_id}…")
     result: dict = {"parsed": parsed, "mod": None, "latest": None}
     try:
         result["mod"] = nexus.fetch_mod(mod_id, api_key)

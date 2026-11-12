@@ -36,7 +36,6 @@ Simple tool that can inspect, edit, and install No Man's Sky mods. This app is b
 
 ## Notes
 - NMS shows a "tampering" warning on launch when vanilla paks are modified via injection.
-- Mods with outdated/error files can't be injected or installed until the mod is updated.
 - This app is provided as-is, don't expect it to be user-friendly or bug-free; messing with pak files *can* brick your game. Use at your own risk.
 
 ## Credits & license

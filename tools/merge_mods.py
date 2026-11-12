@@ -79,7 +79,17 @@ def _apply_children(mod_props, van_props, parent: ET.Element,
         if mid is not None:
             vp = van_by_id.get((name, mid))
             if vp is None:
-                raise MergeError(f"entry keyed _id={mid!r} not found in vanilla")
+                if mremove:
+                    continue  # keyed removal of an entry vanilla lacks: no-op
+                renamed = _renamed_counterpart(parent, van_props, mod_props, mp, name, mid)
+                if renamed is not None:
+                    pos = list(parent).index(renamed)
+                    parent.remove(renamed)
+                    picker.mark(renamed)
+                    parent.insert(pos, copy.deepcopy(mp))
+                    continue
+                _insert_entry(parent, mp, name, mindex)  # keyed addition
+                continue
             picker.mark(vp)
         elif mindex is not None and van_by_index.get((name, mindex)) is not None:
             vp = van_by_index[(name, mindex)]
@@ -237,6 +247,21 @@ def _insert_entry(parent: ET.Element, entry: ET.Element, name: str | None,
                 break
             same += 1
     parent.insert(insert_at, copy.deepcopy(entry))
+
+
+def _renamed_counterpart(parent: ET.Element | None, van_props: list, mod_props: list,
+                         mp: ET.Element, name: str | None, mid: str) -> ET.Element | None:
+    """Vanilla keyed entry this mod entry renamed: the sole unclaimed sibling, equal minus the key."""
+    claimed = {c.get("_id") for c in mod_props if c.get("_id") is not None}
+    unclaimed = [v for v in van_props if v.get("name") == name and v.get("_id") is not None
+                 and v.get("_id") not in claimed and (parent is None or v in parent)]
+    if len(unclaimed) != 1:
+        return None
+    cand = unclaimed[0]
+    old = cand.get("_id")
+    vt = re.sub(r"\s+", " ", ET.tostring(cand, encoding="unicode")).replace(f'"{old}"', '"\x00"')
+    nt = re.sub(r"\s+", " ", ET.tostring(mp, encoding="unicode")).replace(f'"{mid}"', '"\x00"')
+    return cand if vt == nt else None
 
 
 def merged_mxml_bytes(merged_root: ET.Element) -> bytes:
