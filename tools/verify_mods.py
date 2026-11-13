@@ -732,7 +732,7 @@ def verify_scan(scan: dict, index: dict, log, only_mod: str | None = None) -> di
         f"Verified {sum(counts.values())} file(s): "
         f"{counts[FV_VERIFIED]} clean, {counts[FV_NO_EFFECT]} no effect, "
         f"{counts[FV_FORMAT]} format warning(s), "
-        f"{counts[FV_OUTDATED]} outdated, {counts[FV_ERROR]} error(s)"
+        f"{counts[FV_OUTDATED]} extra, {counts[FV_ERROR]} error(s)"
         + (f" ({cache_hits} from cache)" if cache_hits else "")
     )
     return {"verifications": verifications, "counts": counts}

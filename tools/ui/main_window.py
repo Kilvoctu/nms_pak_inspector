@@ -168,7 +168,7 @@ _FIELDS_LABEL = {
     FV_VERIFIED: "Verified",
     FV_NO_EFFECT: "No effect",
     FV_FORMAT: "Format",
-    FV_OUTDATED: "Outdated",
+    FV_OUTDATED: "Extra",
     FV_ERROR: "Error",
 }
 _FIELDS_COLOR = {
@@ -177,6 +177,13 @@ _FIELDS_COLOR = {
     FV_FORMAT: COLOR_MERGE,
     FV_OUTDATED: COLOR_ERROR,
     FV_ERROR: COLOR_ERROR,
+}
+_EXTRA_VERDICT_COLOR = {
+    "MISSING": COLOR_ERROR,
+    "TEMPLATE": COLOR_ERROR,
+    "FORMAT": COLOR_MERGE,
+    "NO-OP": COLOR_MERGE,
+    "INSERT": COLOR_MERGE,
 }
 _FIELDS_WORST_FIRST = [FV_ERROR, FV_OUTDATED, FV_FORMAT, FV_NO_EFFECT, FV_VERIFIED]
 
@@ -545,6 +552,67 @@ class _CollisionDialog(QDialog):
         note.setWordWrap(True)
         note.setForegroundRole(QPalette.ColorRole.WindowText)
         layout.addSpacing(theme.SPACING_ROW)
+        layout.addWidget(note)
+        close = QPushButton("Close")
+        close.clicked.connect(self.accept)
+        layout.addWidget(close, 0, Qt.AlignmentFlag.AlignRight)
+
+
+class _OutdatedDialog(QDialog):
+    """Show why a mod is marked extra: the fields it brings that vanilla lacks."""
+
+    _MAX_ROWS = 40  # per file; overflow collapses into a count row
+
+    def __init__(self, mod_name: str, files: list[tuple[str, str, object, list]],
+                 parent=None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle(f"Extra Fields Detail - {mod_name}")
+        self.setMinimumWidth(760)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(theme.MARGIN_WINDOW, theme.MARGIN_WINDOW,
+                                  theme.MARGIN_WINDOW, theme.MARGIN_WINDOW)
+        layout.setSpacing(theme.SPACING_SECTIONS)
+        tree = QTreeWidget(self)
+        tree.setColumnCount(4)
+        tree.setHeaderLabels(["Field", "Mod value", "Vanilla value", "Verdict"])
+        tree.header().resizeSection(0, 330)
+        tree.header().resizeSection(1, 150)
+        tree.header().resizeSection(2, 150)
+        layout.addWidget(tree)
+        for rel, status, color, rows in files:
+            head = QTreeWidgetItem([Path(rel).name, "", "", status])
+            head.setForeground(0, color)
+            font = head.font(0)
+            font.setBold(True)
+            head.setFont(0, font)
+            head.setToolTip(0, rel)
+            tree.addTopLevelItem(head)
+            for issue in rows[: self._MAX_ROWS]:
+                child = QTreeWidgetItem([
+                    issue.path,
+                    "-" if issue.mod_value is None else str(issue.mod_value),
+                    "-" if issue.vanilla_value is None else str(issue.vanilla_value),
+                    issue.verdict,
+                ])
+                vcolor = _EXTRA_VERDICT_COLOR.get(issue.verdict, COLOR_DIM)
+                child.setForeground(0, vcolor)
+                child.setForeground(3, vcolor)
+                tip = f"mod: {issue.mod_value}\nvanilla: {issue.vanilla_value}"
+                if issue.note:
+                    tip += f"\n{issue.note}"
+                child.setToolTip(0, tip)
+                head.addChild(child)
+            if len(rows) > self._MAX_ROWS:
+                more = QTreeWidgetItem([f"... {len(rows) - self._MAX_ROWS} more rows", "", "", ""])
+                more.setDisabled(True)
+                head.addChild(more)
+            head.setExpanded(True)
+        note = QLabel(
+            "MISSING rows are fields/entries this mod brings that the current game does "
+            "not have - the reason for the extra mark. Either an older game build or "
+            "intentional new content; check before installing."
+        )
+        note.setWordWrap(True)
         layout.addWidget(note)
         close = QPushButton("Close")
         close.clicked.connect(self.accept)
@@ -3697,7 +3765,7 @@ class MainWindow(QMainWindow):
             parts.append(f"{clean}/{total} verified")
             issues = []
             if self._verify_counts[FV_OUTDATED]:
-                issues.append(f"{self._verify_counts[FV_OUTDATED]} outdated")
+                issues.append(f"{self._verify_counts[FV_OUTDATED]} extra")
             if self._verify_counts[FV_FORMAT]:
                 issues.append(f"{self._verify_counts[FV_FORMAT]} format")
             if self._verify_counts[FV_NO_EFFECT]:
@@ -3911,6 +3979,19 @@ class MainWindow(QMainWindow):
                                 lambda checked=False, s=stored: self._show_collision(s)
                             )
                     if self._verifications and mod is not None:
+                        outdated = [
+                            (hit.rel, hit.entry) for hit in mod.game_files
+                            if (mod.name, hit.entry) in self._verifications
+                            and self._verifications[
+                                (mod.name, hit.entry)
+                            ].status == verify_mods.FV_OUTDATED
+                        ]
+                        if outdated:
+                            action = menu.addAction("Inspect extra fields…")
+                            action.triggered.connect(
+                                lambda checked=False, n=data[1], o=outdated: self._show_outdated(n, o)
+                            )
+                    if self._verifications and mod is not None:
                         keys = sorted(
                             (mod.name, hit.entry) for hit in mod.game_files
                             if (mod.name, hit.entry) in self._verifications
@@ -3997,6 +4078,26 @@ class MainWindow(QMainWindow):
             else []
         )
         dlg = _CollisionDialog(stored, entries, related, self)
+        dlg.exec()
+
+    def _show_outdated(self, mod_name: str, outdated: list[tuple[str, str]]) -> None:
+        """Open the extra-fields detail dialog for a mod's flagged files."""
+        files = []
+        for rel, entry in outdated:
+            ver = self._verifications.get((mod_name, entry))
+            if ver is None:
+                continue
+            rows = [
+                i for i in (ver.fields or [])
+                if i.verdict not in (verify_mods.V_OK, verify_mods.V_SAME)
+            ]
+            if not rows:
+                continue
+            files.append((
+                rel, _FIELDS_LABEL.get(ver.status, ver.status),
+                _FIELDS_COLOR.get(ver.status, COLOR_DIM), rows,
+            ))
+        dlg = _OutdatedDialog(mod_name, files, self)
         dlg.exec()
 
     def _show_fields(self, ver) -> None:
@@ -4147,7 +4248,7 @@ class MainWindow(QMainWindow):
             if busy:
                 primary_tip = busy_tip
             elif not allowed:
-                primary_tip = "Blocked: verification has outdated/error files"
+                primary_tip = "Blocked: verification has extra/error files"
             else:
                 primary_tip = (
                     "Copies this mod's files into GAMEDATA\\MODS "
@@ -4157,7 +4258,7 @@ class MainWindow(QMainWindow):
             if busy:
                 menu_tip = busy_tip
             elif not allowed:
-                menu_tip = "Blocked: verification has outdated/error files"
+                menu_tip = "Blocked: verification has extra/error files"
             else:
                 menu_tip = (
                     "Bakes this mod's files into the vanilla paks "
@@ -4170,7 +4271,7 @@ class MainWindow(QMainWindow):
         }
 
     def _inject_allowed(self, mod_name: str) -> bool:
-        """Red mods (outdated/error files) may not be injected for now."""
+        """Red mods (extra/error files) may not be injected for now."""
         if self._verifications is None or self._scan is None:
             return False
         mod = next((m for m in self._scan["mods"] if m.name == mod_name), None)
@@ -4265,7 +4366,7 @@ class MainWindow(QMainWindow):
                 return
             if not self._inject_allowed(mod_name):
                 self.append_log(
-                    f"Cannot inject {mod_name}: fix the outdated/error files first "
+                    f"Cannot inject {mod_name}: fix the extra/error files first "
                     "(or update the mod for the current game version)",
                     color=COLOR_ERROR,
                 )
@@ -4439,7 +4540,7 @@ class MainWindow(QMainWindow):
                 return
             if not self._inject_allowed(mod_name):
                 self.append_log(
-                    f"Cannot install {mod_name}: fix the outdated/error files first "
+                    f"Cannot install {mod_name}: fix the extra/error files first "
                     "(or update the mod for the current game version)",
                     color=COLOR_ERROR,
                 )
