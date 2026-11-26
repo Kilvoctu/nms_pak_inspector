@@ -339,11 +339,11 @@ def adopt_vanilla_field(mod_root: ET.Element, van_root: ET.Element,
     return new_elem, "added"
 
 
-def merged_to_mbin(merged_root: ET.Element, work_dir, stem: str) -> bytes:
+def merged_to_mbin(merged_root: ET.Element, work_dir, stem: str, *, compiler=None) -> bytes:
     """Serialize a merged tree and compile it. Returns the MBIN bytes."""
     mxml = Path(work_dir) / f"{stem}.MXML"
     mxml.write_bytes(merged_mxml_bytes(merged_root))
-    mbin = mbincompiler.compile_mxml(mxml)
+    mbin = mbincompiler.compile_mxml(mxml, compiler=compiler)
     data = mbin.read_bytes()
     mbin.unlink()
     mxml.unlink()
@@ -351,9 +351,9 @@ def merged_to_mbin(merged_root: ET.Element, work_dir, stem: str) -> bytes:
 
 
 def build_mbin(mod_root: ET.Element, van_root: ET.Element, work_dir, stem: str,
-               log) -> bytes:
+               log, *, compiler=None) -> bytes:
     """Merge, serialize, and compile. Returns the finished MBIN bytes."""
     merged, notes = merge_tree(mod_root, van_root)
     for note in notes:
         log(f"merge: {note}")
-    return merged_to_mbin(merged, work_dir, stem)
+    return merged_to_mbin(merged, work_dir, stem, compiler=compiler)

@@ -81,7 +81,10 @@ def _content_for(mod, hit, index: dict, pcbanks: str, work: Path, log, compiler)
         van_root = _vanilla_root(van_mxml)
         mod_root = _parse_mod_tree(hit.entry, data, work, log)
         stem = hashlib.md5(hit.entry.encode()).hexdigest()[:12]
-        return merge_mods.build_mbin(mod_root, van_root, work, stem, log)
+        return merge_mods.build_mbin(
+            mod_root, van_root, work, stem, log,
+            compiler=mbincompiler.compiler_from_mxml(van_mxml, fallback=compiler)
+        )
     return data
 
 
@@ -292,7 +295,7 @@ def revert_all(scan: dict, index: dict, pcbanks: str, log) -> dict:
 
 
 def _merged_content(participants: list, van_root, work: Path, resolutions,
-                    log) -> bytes:
+                    log, *, compiler=None) -> bytes:
     """Merged MBIN bytes for one pak path; ``participants`` is [(mod, hit)]."""
     mod_roots = [
         _parse_mod_tree(
@@ -308,7 +311,7 @@ def _merged_content(participants: list, van_root, work: Path, resolutions,
     stem = hashlib.md5(
         "|".join(hit.entry for _mod, hit in participants).encode()
     ).hexdigest()[:12]
-    return merge_mods.merged_to_mbin(merged, work, stem)
+    return merge_mods.merged_to_mbin(merged, work, stem, compiler=compiler)
 
 
 def _raw_bytes_for(parts: list, resolutions: dict | None, stored: str, log) -> tuple[bytes | None, str]:
@@ -439,8 +442,10 @@ def inject_group(mod_names: list[str], scan: dict, index: dict, pcbanks: str,
             van_mxml = _extract_and_decompile(
                 pcbanks, pak_name, stored, index, log, compiler
             )
-            data = _merged_content(parts, _vanilla_root(van_mxml), work,
-                                   resolutions, log)
+            data = _merged_content(
+                parts, _vanilla_root(van_mxml), work, resolutions, log,
+                compiler=mbincompiler.compiler_from_mxml(van_mxml, fallback=compiler)
+            )
         except merge_mods.MergeError as exc:
             skipped.append((rel0, str(exc)))
             log(f"[{done}/{total}] {rel0}: skipped - {exc}")
@@ -565,7 +570,10 @@ def reapply_merged(reverted_paths: set[tuple[str, str]], scan: dict, index: dict
             van_mxml = _extract_and_decompile(
                 pcbanks, pak_name, stored, index, log, compiler
             )
-            data = _merged_content(parts, _vanilla_root(van_mxml), work, None, log)
+            data = _merged_content(
+                parts, _vanilla_root(van_mxml), work, None, log,
+                compiler=mbincompiler.compiler_from_mxml(van_mxml, fallback=compiler)
+            )
         except merge_mods.MergeError as exc:
             log(f"re-apply of {stored} skipped - {exc}")
             continue

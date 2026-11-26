@@ -15,6 +15,7 @@ INVENTORY = MANAGED_DIR / "inventory.json"
 GAME_PACKAGE = repo.GAME_PACKAGE  # single source of truth in repo
 REPO_API = "https://api.github.com/repos/monkeyman192/MBINCompiler/releases?per_page=100"
 LOG_VERSION_RE = re.compile(r"\[VERSION\]: MBINCompiler v(\d+\.\d+\.\d+(?:\.\d+)?)")
+MXML_VERSION_RE = re.compile(r"File created using MBINCompiler version \(([\d.]+)\)")
 
 # Release-list cache: GitHub allows only 60 unauthenticated requests/hour,
 # so the startup check reuses a recent result instead of re-fetching.
@@ -289,6 +290,23 @@ def decompile(mbin_path: str | Path, *, compiler: dict | None = None, log=None) 
     raise RuntimeError(f"MBINCompiler failed on {mbin.name}: {primary_detail.strip()[:400]}")
 
 
+def compiler_from_mxml(mxml_path: str | Path, *, fallback: dict | None = None) -> dict:
+    """Pick the local compiler that wrote an MXML, so compile matches decompile."""
+    primary = fallback or ensure_compiler()
+    try:
+        with open(mxml_path, encoding="utf-8", errors="replace") as fh:
+            head = fh.read(2048)
+    except OSError:
+        return primary
+    match = MXML_VERSION_RE.search(head)
+    if match:
+        prefix = "v" + ".".join(match.group(1).split(".")[:3])
+        for tool in local_compilers():
+            if tool.get("tag", "").startswith(prefix):
+                return tool
+    return primary
+
+
 def compile_mxml(mxml_path: str | Path, *, compiler: dict | None = None) -> Path:
     """Compile an MXML to MBIN (written next to the input). Returns the MBIN path."""
     mxml = Path(mxml_path)
@@ -303,7 +321,7 @@ def compile_mxml(mxml_path: str | Path, *, compiler: dict | None = None) -> Path
         timeout=60,
         creationflags=repo._SUBPROCESS_FLAGS,
     )
-    if not mbin.exists():
+    if result.returncode != 0 or not mbin.exists():
         detail = (result.stdout or "") + (result.stderr or "")
         raise RuntimeError(f"MBINCompiler failed on {mxml.name}: {detail.strip()[:400]}")
     return mbin

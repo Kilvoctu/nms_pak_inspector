@@ -17,7 +17,7 @@ MANAGED_FOLDER = "nmspi-managed"
 STATE_FILE = repo.state_dir() / "loose_state.json"
 WORK_ROOT = repo.cache_dir() / "_loosework"
 BUILD_CACHE = repo.cache_dir() / "loose_built.json"
-BUILD_VERSION = 1  # bump to force a full regenerate after pipeline changes
+BUILD_VERSION = 2  # bump to force a full regenerate after pipeline changes
 TREE_SUFFIXES = (".mbin", ".exml", ".mxml")
 
 
@@ -414,10 +414,11 @@ def _content_for_group(key: str, parts: list, mods: dict, index: dict, pcbanks: 
         trees.append(_parse_mod_tree(hit.entry, data, work, log))
         if hit.pak and van_base is None:
             van_base = (hit.pak, hit.stored)
+    van_compiler = None
     if van_base is not None:
-        van_root = _vanilla_root(
-            _extract_and_decompile(pcbanks, van_base[0], van_base[1], index, log, compiler)
-        )
+        van_mxml = _extract_and_decompile(pcbanks, van_base[0], van_base[1], index, log, compiler)
+        van_root = _vanilla_root(van_mxml)
+        van_compiler = mbincompiler.compiler_from_mxml(van_mxml, fallback=compiler)
     else:
         # No vanilla base: every contributor is a new file; first tree is the base.
         van_root = trees[0]
@@ -430,7 +431,7 @@ def _content_for_group(key: str, parts: list, mods: dict, index: dict, pcbanks: 
     for note in notes:
         log(f"loose merge: {note}")
     stem = hashlib.md5(key.encode()).hexdigest()[:12]
-    return merge_mods.merged_to_mbin(merged, work, stem)
+    return merge_mods.merged_to_mbin(merged, work, stem, compiler=van_compiler)
 
 
 def _content_one(mod, hit, rel: str, is_tree: bool, index: dict, pcbanks: str,
@@ -442,8 +443,10 @@ def _content_one(mod, hit, rel: str, is_tree: bool, index: dict, pcbanks: str,
     tree = _parse_mod_tree(hit.entry, data, work, log)
     stem = hashlib.md5(rel.encode()).hexdigest()[:12]
     if hit.pak:
-        van_root = _vanilla_root(
-            _extract_and_decompile(pcbanks, hit.pak, hit.stored, index, log, compiler)
+        van_mxml = _extract_and_decompile(pcbanks, hit.pak, hit.stored, index, log, compiler)
+        van_root = _vanilla_root(van_mxml)
+        return merge_mods.build_mbin(
+            tree, van_root, work, stem, log,
+            compiler=mbincompiler.compiler_from_mxml(van_mxml, fallback=compiler)
         )
-        return merge_mods.build_mbin(tree, van_root, work, stem, log)
     return merge_mods.merged_to_mbin(tree, work, stem)  # new file: compile as-is
