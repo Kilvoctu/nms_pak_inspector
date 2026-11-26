@@ -2694,6 +2694,15 @@ class MainWindow(QMainWindow):
         self._resize_geometry: QRect | None = None
         self._edge_cursor: Qt.CursorShape | None = None
         self._menu_close_gate = 0.0  # arrow-click toggle: ignore clicks right after close
+        raw_column = self._settings.value("mod_sort_column", 0)
+        try:
+            column = int(raw_column)
+        except (TypeError, ValueError):
+            column = 0
+        self._sort_column = column if 0 <= column < len(_TREE_COLUMNS) else 0
+        self._sort_desc = str(self._settings.value("mod_sort_desc", "false")).lower() in (
+            "true", "1"
+        )
 
         self._build_ui()
         self._build_menu()
@@ -2830,6 +2839,13 @@ class MainWindow(QMainWindow):
         self._tree.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self._tree.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self._tree.customContextMenuRequested.connect(self._on_tree_context_menu)
+        self._tree.header().setSectionsClickable(True)
+        self._tree.header().setSortIndicatorShown(True)
+        self._tree.header().sectionClicked.connect(self._on_sort_header)
+        self._tree.header().setSortIndicator(
+            self._sort_column,
+            Qt.SortOrder.DescendingOrder if self._sort_desc else Qt.SortOrder.AscendingOrder,
+        )
         self._tree.itemDoubleClicked.connect(self._on_tree_double_clicked)
         self._tree.itemSelectionChanged.connect(self._refresh_actions)
         accent = COLOR_ACCENT
@@ -3606,6 +3622,55 @@ class MainWindow(QMainWindow):
             f"{len(mod.game_files)} game file(s) in {len(mod.paks)} pak(s).\n{detail}"
         )
 
+    def _on_sort_header(self, column: int) -> None:
+        """Flip direction on the clicked column, or start ascending on a new one."""
+        if column == self._sort_column:
+            self._sort_desc = not self._sort_desc
+        else:
+            self._sort_column, self._sort_desc = column, False
+        self._settings.setValue("mod_sort_column", self._sort_column)
+        self._settings.setValue("mod_sort_desc", self._sort_desc)
+        self._apply_sort()
+
+    def _sort_key(self, item: QTreeWidgetItem):
+        """Sort value for the active column; ACTIONS reads the painted button state."""
+        column = self._sort_column
+        if column == 4:
+            try:
+                return int(item.text(4))
+            except ValueError:
+                return 0
+        if column == 5:
+            state = item.data(0, _ACTION_ROLE) or {}
+            return (state.get("busy") or state.get("primary", ("",))[0]).lower()
+        return item.text(column).lower()
+
+    def _apply_sort(self) -> None:
+        """Reorder top-level mods; each mod's file children keep their own order."""
+        order = (
+            Qt.SortOrder.DescendingOrder if self._sort_desc
+            else Qt.SortOrder.AscendingOrder
+        )
+        self._tree.header().setSortIndicator(self._sort_column, order)
+        count = self._tree.topLevelItemCount()
+        if count < 2:
+            return
+        items = [self._tree.topLevelItem(i) for i in range(count)]
+        ordered = sorted(items, key=self._sort_key, reverse=self._sort_desc)
+        expanded = {item.text(0): item.isExpanded() for item in items}
+        current = self._tree.currentItem()
+        self._tree.blockSignals(True)
+        try:
+            for item in items:
+                self._tree.takeTopLevelItem(self._tree.indexOfTopLevelItem(item))
+            for item in ordered:
+                self._tree.addTopLevelItem(item)
+                item.setExpanded(expanded.get(item.text(0), False))
+            if current is not None:
+                self._tree.setCurrentItem(current)
+        finally:
+            self._tree.blockSignals(False)
+
     def _fill_tree(self) -> None:
         if self._scan is None:
             return
@@ -3718,6 +3783,7 @@ class MainWindow(QMainWindow):
         self._update_mods_status()
         self._fit_columns()
         self._refresh_actions()
+        self._apply_sort()
 
     # --- status labels --------------------------------------------------------
 
