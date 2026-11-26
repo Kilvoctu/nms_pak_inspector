@@ -3625,7 +3625,7 @@ class MainWindow(QMainWindow):
         collisions: dict[str, list[str]] = self._scan["collisions"]
         mods: list[ModScan] = self._scan["mods"]
 
-        for mod in mods:
+        for mod in sorted(mods, key=lambda m: m.name.lower()):
             game_files = mod.game_files
             status, mod_conflicts, mod_ambiguous, mod_shared = self._mod_status(mod)
 
