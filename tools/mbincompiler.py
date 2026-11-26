@@ -248,24 +248,45 @@ def ensure_compiler(game: tuple[int, ...] | None = None) -> dict:
 # --- running ------------------------------------------------------------------
 
 
-def decompile(mbin_path: str | Path, *, compiler: dict | None = None) -> Path:
-    """Decompile an MBIN to MXML (written next to the input). Returns the MXML path."""
+def decompile(mbin_path: str | Path, *, compiler: dict | None = None, log=None) -> Path:
+    """Decompile an MBIN to MXML; retry older compilers if the preferred one can't parse it."""
     mbin = Path(mbin_path)
     mxml = mbin.with_suffix(".MXML")
     if mxml.exists():
         return mxml
-    exe = Path((compiler or ensure_compiler())["exe"])
-    result = subprocess.run(
-        [str(exe), str(mbin)],
-        capture_output=True,
-        text=True,
-        timeout=60,
-        creationflags=repo._SUBPROCESS_FLAGS,
-    )
-    if not mxml.exists():
-        detail = (result.stdout or "") + (result.stderr or "")
-        raise RuntimeError(f"MBINCompiler failed on {mbin.name}: {detail.strip()[:400]}")
-    return mxml
+    primary = compiler or ensure_compiler()
+    tools = [primary]
+    seen = {Path(primary["exe"]).resolve()}
+    for tool in local_compilers():
+        exe = Path(tool["exe"]).resolve()
+        if exe not in seen:
+            tools.append(tool)
+            seen.add(exe)
+    primary_detail = ""
+    for i, tool in enumerate(tools):
+        try:
+            result = subprocess.run(
+                [str(tool["exe"]), str(mbin)],
+                capture_output=True,
+                text=True,
+                timeout=60,
+                creationflags=repo._SUBPROCESS_FLAGS,
+            )
+            detail = (result.stdout or "") + (result.stderr or "")
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            detail = str(exc)
+        if mxml.exists():
+            if i:
+                msg = (f"compiler fallback: {mbin.name} - used {tool.get('tag')} "
+                       f"after {primary.get('tag')} failed to parse it")
+                if log is not None:
+                    log(msg)
+                else:
+                    print(msg)
+            return mxml
+        if i == 0:
+            primary_detail = detail
+    raise RuntimeError(f"MBINCompiler failed on {mbin.name}: {primary_detail.strip()[:400]}")
 
 
 def compile_mxml(mxml_path: str | Path, *, compiler: dict | None = None) -> Path:

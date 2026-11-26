@@ -119,12 +119,12 @@ def _save_verify_cache(cache: dict) -> None:
 def _vanilla_fingerprint(index: dict, compiler: dict) -> str:
     """One string covering the whole vanilla side of every verification.
 
-    v4 = scene-node Name annotations in field paths (bump on engine changes)."""
+    v5 = compiler fallback for MBINs the newest compiler can't parse (bump on engine changes)."""
     paks = "|".join(
         f"{name}:{info['size']}:{info.get('mtime')}"
         for name, info in sorted(index.get("paks", {}).items())
     )
-    return f"v4:{index.get('generated')}:{compiler.get('tag')}:{paks}"
+    return f"v5:{index.get('generated')}:{compiler.get('tag')}:{paks}"
 
 
 def _mod_fingerprint(mod, hit) -> str:
@@ -463,7 +463,7 @@ def _extract_and_decompile(pcbanks: str, pak: str, stored: str, index: dict, log
         with paklib.Pak(Path(pcbanks) / pak) as pk:
             mbin.write_bytes(pk.read_file(stored))
 
-    mbincompiler.decompile(mbin, compiler=compiler)
+    mbincompiler.decompile(mbin, compiler=compiler, log=log)
     log(f"decompiled vanilla {stored} ({pak})")
     return mxml
 
@@ -487,7 +487,7 @@ def _parse_mod_tree(entry: str, data: bytes, work_dir: Path, log) -> ET.Element:
     mxml = work_dir / f"{stem}.MXML"
     mbin.write_bytes(data)
     if not mxml.exists():
-        mbincompiler.decompile(mbin)
+        mbincompiler.decompile(mbin, log=log)
     return ET.parse(mxml).getroot()
 
 
